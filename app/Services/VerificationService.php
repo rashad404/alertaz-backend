@@ -25,7 +25,7 @@ class VerificationService
      */
     private function isSmsTestMode(): bool
     {
-        return env('SMS_TEST_MODE', true);
+        return (bool) config('verification.sms_test_mode');
     }
 
     /**
@@ -33,7 +33,7 @@ class VerificationService
      */
     private function isEmailTestMode(): bool
     {
-        return env('EMAIL_TEST_MODE', true);
+        return (bool) config('verification.email_test_mode');
     }
 
     /**
@@ -41,7 +41,7 @@ class VerificationService
      */
     private function getMockCode(): string
     {
-        return env('VERIFICATION_MOCK_CODE', '123456');
+        return (string) config('verification.mock_code');
     }
 
     /**
