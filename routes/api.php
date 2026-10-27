@@ -359,6 +359,10 @@ Route::get('/hello', function () {
 });
 
 // Health check endpoint
+// Portfolio monitor (key from MONITORING_KEY; 404s without it). The public
+// /health below stays as it is - this one carries the business checks.
+Route::get('/monitoring/{key}', [\App\Http\Controllers\Api\MonitoringController::class, 'index']);
+
 Route::get('/health', function () {
     return response()->json([
         'status' => 'healthy',

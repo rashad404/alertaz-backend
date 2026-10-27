@@ -84,4 +84,8 @@ return [
         'test_mode' => env('SMS_TEST_MODE', true),
     ],
 
+    'monitoring' => [
+        'key' => env('MONITORING_KEY', ''),
+    ],
+
 ];
