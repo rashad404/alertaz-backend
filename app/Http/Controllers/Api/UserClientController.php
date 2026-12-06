@@ -1207,9 +1207,12 @@ class UserClientController extends Controller
 
         $validator = Validator::make($request->all(), [
             'name' => 'required|string|max:255',
-            'channel' => 'required|in:sms,email,both',
+            'channel' => 'required|in:sms,email,both,whatsapp',
             'campaign_type' => 'required|in:one_time,automated,immediate,scheduled,recurring',
             'target_type' => 'required|in:customer,service,all,filter,segment',
+            'whatsapp_template_id' => 'nullable|integer',
+            'fallback_channels' => 'nullable|array|max:2',
+            'fallback_channels.*' => 'in:sms,email|distinct',
             'message_template' => 'nullable|string',
             'email_subject' => 'nullable|string',
             'email_body' => 'nullable|string',
@@ -1260,6 +1263,8 @@ class UserClientController extends Controller
             'client_id' => $client->id,
             'name' => $request->input('name'),
             'channel' => $request->input('channel'),
+            'whatsapp_template_id' => $request->input('whatsapp_template_id'),
+            'fallback_channels' => $request->input('fallback_channels', []),
             'campaign_type' => $campaignType,
             'target_type' => $request->input('target_type'),
             'service_type_id' => $serviceTypeId,
@@ -1302,9 +1307,12 @@ class UserClientController extends Controller
 
         $validator = Validator::make($request->all(), [
             'name' => 'sometimes|required|string|max:255',
-            'channel' => 'sometimes|required|in:sms,email,both',
+            'channel' => 'sometimes|required|in:sms,email,both,whatsapp',
             'campaign_type' => 'sometimes|required|in:immediate,scheduled,recurring,one_time,automated',
             'target_type' => 'sometimes|required|in:all,filter,segment,customer,service',
+            'whatsapp_template_id' => 'nullable|integer',
+            'fallback_channels' => 'nullable|array|max:2',
+            'fallback_channels.*' => 'in:sms,email|distinct',
             'message_template' => 'nullable|string',
             'email_subject' => 'nullable|string',
             'email_body' => 'nullable|string',
@@ -1330,7 +1338,7 @@ class UserClientController extends Controller
 
         // Handle type field (frontend sends 'type', backend uses 'campaign_type')
         $data = $request->only([
-            'name', 'channel', 'campaign_type', 'target_type', 'message_template',
+            'whatsapp_template_id', 'fallback_channels', 'name', 'channel', 'campaign_type', 'target_type', 'message_template',
             'email_subject', 'email_body', 'filter', 'segment_id', 'service_type_key',
             'scheduled_at', 'schedule_config', 'check_interval_minutes', 'cooldown_days',
             'run_start_hour', 'run_end_hour', 'ends_at'
@@ -1890,7 +1898,7 @@ class UserClientController extends Controller
 
         return response()->json([
             'status' => 'success',
-            'data' => $campaign,
+            'data' => array_merge($campaign->toArray(), ['channel_stats' => $campaign->channelStats()]),
         ]);
     }
 
@@ -1981,6 +1989,10 @@ class UserClientController extends Controller
             return response()->json(['status' => 'error', 'message' => 'Campaign not found'], 404);
         }
 
+        if ($campaign->channel === 'whatsapp') {
+            $planned = app(\App\Services\WhatsAppCampaignPreview::class)->planned($campaign, 1, (int) $request->input('limit', 5));
+            return response()->json(['status' => 'success', 'data' => ['total_count' => $planned['pagination']['total'], 'sms_total' => 0, 'email_total' => 0, 'previews' => $planned['contacts'], 'campaign' => $campaign]]);
+        }
         $limit = $request->input('limit', 5);
         $executionEngine = app(\App\Services\CampaignExecutionEngine::class);
         $previewData = $executionEngine->previewMessages($campaign, $limit);
@@ -2015,6 +2027,9 @@ class UserClientController extends Controller
         $page = (int) $request->input('page', 1);
         $perPage = (int) $request->input('per_page', 10);
 
+        if ($campaign->channel === 'whatsapp') {
+            return response()->json(['status' => 'success', 'data' => app(\App\Services\WhatsAppCampaignPreview::class)->planned($campaign, $page, $perPage)]);
+        }
         $executionEngine = app(\App\Services\CampaignExecutionEngine::class);
         $plannedData = $executionEngine->getPlannedMessages($campaign, $page, $perPage);
 
@@ -2110,7 +2125,7 @@ class UserClientController extends Controller
         $sent = 0;
         $failed = 0;
         foreach ($result['results'] as $r) {
-            foreach (['sms', 'email'] as $ch) {
+            foreach (['sms', 'email', 'whatsapp'] as $ch) {
                 if (!empty($r[$ch])) {
                     $r[$ch]['status'] === 'sent' ? $sent++ : $failed++;
                 }
@@ -2162,7 +2177,8 @@ class UserClientController extends Controller
         $result = $executor->testSendToCustom($campaign, $phone, $email);
 
         $anySuccess = ($result['sms']['status'] ?? null) === 'sent'
-            || ($result['email']['status'] ?? null) === 'sent';
+            || ($result['email']['status'] ?? null) === 'sent'
+            || ($result['whatsapp']['status'] ?? null) === 'sent';
 
         return response()->json([
             'status' => $anySuccess ? 'success' : 'error',
@@ -2187,6 +2203,10 @@ class UserClientController extends Controller
             return response()->json(['status' => 'error', 'message' => 'Campaign not found'], 404);
         }
 
+        if ($campaign->channel === 'whatsapp') {
+            // The durable outbox resumes only confirmed failures; never enqueue legacy SMS jobs.
+            return response()->json(['status' => 'success', 'data' => ['queued' => 0, 'skipped' => 0], 'message' => 'Confirmed WhatsApp fallbacks are resumed by the scheduler']);
+        }
         // Get failed messages that are retryable
         $failedMessages = \App\Models\SmsMessage::where('campaign_id', $campaign->id)
             ->where('status', 'failed')

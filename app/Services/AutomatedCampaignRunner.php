@@ -73,7 +73,7 @@ class AutomatedCampaignRunner
         // table and silently sent nothing for service/email campaigns.
         $result = app(CampaignExecutor::class)->execute($campaign);
 
-        Log::info("Campaign {$campaign->id}: executed", $result);
+        Log::info("Campaign {$campaign->id}: executed", array_merge($result, ['service_type_id' => $campaign->service_type_id, 'target_type' => $campaign->target_type, 'channel' => $campaign->channel]));
 
         return array_merge(['campaign_id' => $campaign->id, 'success' => true], $result);
     }

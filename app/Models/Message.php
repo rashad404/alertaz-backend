@@ -11,6 +11,7 @@ class Message extends Model
 {
     use BelongsToClient;
 
+    const CHANNEL_WHATSAPP = 'whatsapp';
     const CHANNEL_SMS = 'sms';
     const CHANNEL_EMAIL = 'email';
 
@@ -23,6 +24,7 @@ class Message extends Model
     const STATUS_CLICKED = 'clicked';
 
     protected $fillable = [
+        'campaign_delivery_id',
         'client_id',
         'campaign_id',
         'customer_id',

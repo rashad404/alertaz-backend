@@ -22,6 +22,7 @@ class Campaign extends Model
     const TYPE_AUTOMATED = 'automated';
 
     // Channel types
+    const CHANNEL_WHATSAPP = 'whatsapp';
     const CHANNEL_SMS = 'sms';
     const CHANNEL_EMAIL = 'email';
     const CHANNEL_BOTH = 'both';
@@ -37,6 +38,8 @@ class Campaign extends Model
     const STATUS_PAUSED = 'paused';
 
     protected $fillable = [
+        'whatsapp_template_id',
+        'fallback_channels',
         'client_id',
         'name',
         'target_type',
@@ -90,6 +93,7 @@ class Campaign extends Model
 
     protected $casts = [
         'filter' => 'array',
+        'fallback_channels' => 'array',
         'scheduled_at' => 'datetime',
         'started_at' => 'datetime',
         'completed_at' => 'datetime',
@@ -101,6 +105,31 @@ class Campaign extends Model
         'total_cost' => 'decimal:2',
         'email_total_cost' => 'decimal:2',
     ];
+
+    protected static function booted(): void
+    {
+        static::saving(function (self $campaign) {
+            if ($campaign->channel !== 'whatsapp') return;
+            $errors = [];
+            if (!WhatsAppTemplate::where('client_id', $campaign->client_id)->whereKey($campaign->whatsapp_template_id)->exists()) $errors['whatsapp_template_id'] = 'Select a template from this project';
+            $fallback = $campaign->fallback_channels ?? [];
+            if (!is_array($fallback) || count($fallback) !== count(array_unique($fallback)) || array_diff($fallback, ['sms', 'email'])) $errors['fallback_channels'] = 'Choose SMS and/or email once, in fallback order';
+            if (in_array('sms', $fallback) && !$campaign->message_template) $errors['message_template'] = 'SMS fallback text is required';
+            if (in_array('email', $fallback) && (!$campaign->email_subject || !$campaign->email_body)) $errors['email_body'] = 'Email fallback subject and body are required';
+            if (in_array($campaign->status, ['active', 'sending', 'scheduled']) && !app(\App\Services\WhatsAppService::class)->connected()) $errors['channel'] = 'WhatsApp is not connected';
+            if ($errors) throw \Illuminate\Validation\ValidationException::withMessages($errors);
+        });
+    }
+
+    public function channelStats(): array
+    {
+        $rows = $this->messages()->where('is_test', false)->selectRaw("channel, SUM(CASE WHEN sent_at IS NOT NULL THEN 1 ELSE 0 END) AS sent, SUM(CASE WHEN delivered_at IS NOT NULL THEN 1 ELSE 0 END) AS delivered, SUM(CASE WHEN opened_at IS NOT NULL THEN 1 ELSE 0 END) AS `read`, SUM(CASE WHEN clicked_at IS NOT NULL THEN 1 ELSE 0 END) AS clicked, SUM(CASE WHEN status IN ('failed','bounced') THEN 1 ELSE 0 END) AS failed, SUM(cost) AS cost")->groupBy('channel')->get()->keyBy('channel');
+        $stats = [];
+        foreach (['sms', 'email', 'whatsapp'] as $channel) {
+            foreach (['sent', 'delivered', 'read', 'clicked', 'failed', 'cost'] as $metric) $stats[$channel][$metric] = (float) ($rows->get($channel)?->$metric ?? 0);
+        }
+        return $stats;
+    }
 
     // Accessors for backwards compatibility
 

@@ -26,6 +26,10 @@ class CampaignExecutor
      */
     public function execute(Campaign $campaign): array
     {
+        if (!$campaign->isWithinRunWindow(now()->hour)) return ['sent' => 0, 'failed' => 0, 'deferred' => true];
+        if ($campaign->channel === 'whatsapp' && !app(WhatsAppService::class)->connected()) {
+            return ['sent' => 0, 'failed' => 0, 'error' => 'WhatsApp is not connected'];
+        }
         $campaign->markAsSending();
 
         try {
@@ -141,45 +145,7 @@ class CampaignExecutor
         ?int $customerId,
         ?int $serviceId
     ): array {
-        $success = false;
-
-        // Send SMS
-        if ($campaign->requiresPhone() && $phone) {
-            $message = $this->templateRenderer->render($campaign->message_template, $variables);
-            $message = $this->templateRenderer->sanitizeForSMS($message);
-
-            $smsResult = $this->messageSender->sendSms($phone, $message, $campaign->sender ?? 'Alert.az');
-
-            $this->logMessage($campaign, 'sms', $phone, $message, $smsResult, $customerId, $serviceId);
-
-            if ($smsResult['success']) {
-                $campaign->incrementSentCount();
-                $campaign->addCost($smsResult['cost'] ?? 0);
-                $success = true;
-            } else {
-                $campaign->incrementFailedCount();
-            }
-        }
-
-        // Send Email
-        if ($campaign->requiresEmail() && $email) {
-            $subject = $this->templateRenderer->render($campaign->email_subject ?? '', $variables);
-            $body = $this->templateRenderer->render($campaign->email_body ?? '', $variables);
-
-            $emailResult = $this->messageSender->sendEmail($email, $subject, $body, $campaign->email_sender);
-
-            $this->logMessage($campaign, 'email', $email, $body, $emailResult, $customerId, $serviceId, $subject);
-
-            if ($emailResult['success']) {
-                $campaign->incrementEmailSentCount();
-                $campaign->addEmailCost($emailResult['cost'] ?? 0);
-                $success = true;
-            } else {
-                $campaign->incrementEmailFailedCount();
-            }
-        }
-
-        return ['success' => $success];
+        return app(CampaignDeliveryService::class)->deliver($campaign, $variables, $phone, $email, $customerId, $serviceId);
     }
 
     /**
@@ -309,36 +275,18 @@ class CampaignExecutor
         ?int $customerId,
         ?int $serviceId
     ): array {
-        $out = ['sms' => null, 'email' => null];
-
-        if ($campaign->requiresPhone() && $phone) {
-            $message = $this->templateRenderer->sanitizeForSMS(
-                $this->templateRenderer->render($campaign->message_template ?? '', $variables)
-            );
-            $res = $this->messageSender->sendSms($phone, $message, $campaign->sender ?? 'Alert.az');
-            $this->logMessage($campaign, 'sms', $phone, $message, $res, $customerId, $serviceId, null, true);
-            $out['sms'] = [
-                'recipient' => $phone,
-                'content' => $message,
-                'status' => $res['success'] ? 'sent' : 'failed',
-                'error' => $res['error'] ?? null,
-            ];
+        $result = app(CampaignDeliveryService::class)->deliver($campaign, $variables, $phone, $email, $customerId, $serviceId, true);
+        $out = ['sms' => null, 'email' => null, 'whatsapp' => null];
+        if (isset($result['delivery_id'])) {
+            foreach (Message::where('campaign_delivery_id', $result['delivery_id'])->get() as $message) {
+                $out[$message->channel] = [
+                    'recipient' => $message->recipient, 'content' => $message->content, 'subject' => $message->subject,
+                    'status' => $message->status, 'error' => $message->error_message,
+                ];
+            }
+        } else {
+            $out[$campaign->channel === 'both' ? 'sms' : $campaign->channel] = ['status' => 'failed', 'error' => $result['error'] ?? 'Outside campaign sending hours'];
         }
-
-        if ($campaign->requiresEmail() && $email) {
-            $subject = $this->templateRenderer->render($campaign->email_subject ?? '', $variables);
-            $body = $this->templateRenderer->render($campaign->email_body ?? '', $variables);
-            $res = $this->messageSender->sendEmail($email, $subject, $body, $campaign->email_sender);
-            $this->logMessage($campaign, 'email', $email, $body, $res, $customerId, $serviceId, $subject, true);
-            $out['email'] = [
-                'recipient' => $email,
-                'subject' => $subject,
-                'content' => $body,
-                'status' => $res['success'] ? 'sent' : 'failed',
-                'error' => $res['error'] ?? null,
-            ];
-        }
-
         return $out;
     }
 

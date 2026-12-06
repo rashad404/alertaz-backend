@@ -331,7 +331,10 @@ class CampaignController extends BaseController
             'name' => ($isUpdate ? 'sometimes|' : '') . 'required|string|max:255',
             'target_type' => ($isUpdate ? 'sometimes|' : '') . 'required|in:customer,service',
             'service_type' => 'required_if:target_type,service|nullable|string',
-            'channel' => ($isUpdate ? 'sometimes|' : '') . 'required|in:sms,email,both',
+            'channel' => ($isUpdate ? 'sometimes|' : '') . 'required|in:sms,email,both,whatsapp',
+            'whatsapp_template_id' => 'nullable|integer',
+            'fallback_channels' => 'nullable|array|max:2',
+            'fallback_channels.*' => 'in:sms,email|distinct',
             'message_template' => 'required_if:channel,sms,both|nullable|string|max:1000',
             'email_subject' => 'required_if:channel,email,both|nullable|string|max:255',
             'email_body' => 'required_if:channel,email,both|nullable|string',
@@ -360,6 +363,8 @@ class CampaignController extends BaseController
             'name' => $request->input('name'),
             'target_type' => $request->input('target_type'),
             'channel' => $request->input('channel'),
+            'whatsapp_template_id' => $request->input('whatsapp_template_id'),
+            'fallback_channels' => $request->input('fallback_channels', []),
             'message_template' => $request->input('message_template'),
             'email_subject' => $request->input('email_subject'),
             'email_body' => $request->input('email_body'),
@@ -471,6 +476,8 @@ class CampaignController extends BaseController
                 'label' => $campaign->serviceType->label,
             ] : null,
             'channel' => $campaign->channel,
+            'whatsapp_template_id' => $campaign->whatsapp_template_id,
+            'fallback_channels' => $campaign->fallback_channels,
             'status' => $campaign->status,
             'campaign_type' => $campaign->campaign_type,
             'stats' => [
@@ -485,6 +492,7 @@ class CampaignController extends BaseController
         ];
 
         if ($detailed) {
+            $data['channel_stats'] = $campaign->channelStats();
             $data['message_template'] = $campaign->message_template;
             $data['email_subject'] = $campaign->email_subject;
             $data['email_body'] = $campaign->email_body;

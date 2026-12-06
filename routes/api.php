@@ -388,3 +388,13 @@ Route::get('/{locale}/hello', function ($locale) {
 
 // V1 API Routes (Clean Architecture)
 require __DIR__ . '/api_v1.php';
+
+Route::get('/webhooks/whatsapp', [\App\Http\Controllers\Api\WhatsAppWebhookController::class, 'verify']);
+Route::post('/webhooks/whatsapp', [\App\Http\Controllers\Api\WhatsAppWebhookController::class, 'receive']);
+Route::get('/r/{code}', \App\Http\Controllers\Api\MessageRedirectController::class)->where('code', '[A-Za-z0-9]{16}');
+Route::middleware('auth:sanctum')->prefix('projects/{id}/whatsapp')->group(function () {
+    Route::get('/templates', [\App\Http\Controllers\Api\WhatsAppTemplateController::class, 'index']);
+    Route::post('/templates', [\App\Http\Controllers\Api\WhatsAppTemplateController::class, 'store']);
+    Route::post('/templates/sync', [\App\Http\Controllers\Api\WhatsAppTemplateController::class, 'sync']);
+    Route::post('/templates/{templateId}/submit', [\App\Http\Controllers\Api\WhatsAppTemplateController::class, 'submit']);
+});

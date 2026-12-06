@@ -60,6 +60,13 @@ class TemplateRenderer
     /**
      * Calculate SMS segments
      */
+    public function isSingleSegmentSMS(string $message): bool
+    {
+        if (!preg_match('/^[\x20-\x7E\r\n]*$/D', $message) || str_contains($message, '`')) return false;
+        $septets = strlen($message) + preg_match_all('/[\^{}\\\\\[\]~|]/', $message);
+        return $septets > 0 && $septets <= 160;
+    }
+
     public function calculateSMSSegments(string $message): int
     {
         $length = mb_strlen($message);

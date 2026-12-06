@@ -81,3 +81,14 @@ if (app()->environment('production')) {
         ->withoutOverlapping()
         ->appendOutputTo(storage_path('logs/campaigns.log'));
 }
+
+// Durable fallback outbox. Only explicitly rejected WhatsApp deliveries are eligible.
+\Illuminate\Support\Facades\Artisan::command('campaigns:resume-fallbacks', function () {
+    \App\Models\CampaignDelivery::where('state', 'fallback')->orderBy('id')->chunkById(100, function ($deliveries) {
+        foreach ($deliveries as $delivery) app(\App\Services\CampaignDeliveryService::class)->resume($delivery);
+    });
+})->purpose('Resume confirmed WhatsApp fallbacks within campaign run windows');
+\Illuminate\Support\Facades\Schedule::command('campaigns:resume-fallbacks')->everyMinute()->withoutOverlapping();
+
+// After Sayt's 11:09 and 11:15 domain reminder runs (application timezone).
+\Illuminate\Support\Facades\Schedule::command('campaigns:audit-service-targets')->dailyAt('11:20')->withoutOverlapping();
