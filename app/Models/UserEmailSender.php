@@ -25,6 +25,14 @@ class UserEmailSender extends Model
         'verified_at' => 'datetime',
     ];
 
+    // These are API-only identities. The same owner can have unrelated clients.
+    public const SAYT_MAILBOXES = ['support@sayt.az', 'sales@sayt.az'];
+
+    public static function isSaytMailbox(string $email): bool
+    {
+        return in_array(strtolower(trim($email)), self::SAYT_MAILBOXES, true);
+    }
+
     // Default email sender
     public const DEFAULT_EMAIL = 'noreply@alert.az';
     public const DEFAULT_NAME = 'Alert.az';
@@ -60,7 +68,7 @@ class UserEmailSender extends Model
      */
     public static function getAvailableSenders(int $userId): array
     {
-        $senders = self::where(function ($query) use ($userId) {
+        $senders = self::whereNotIn('email', self::SAYT_MAILBOXES)->where(function ($query) use ($userId) {
                 $query->where('user_id', $userId)
                       ->orWhere('is_default', true);
             })
@@ -105,8 +113,15 @@ class UserEmailSender extends Model
     /**
      * Check if an email sender is allowed for a user
      */
-    public static function isAllowedForUser(int $userId, string $email): bool
+    public static function isAllowedForUser(int $userId, string $email, ?int $clientId = null): bool
     {
+        if (self::isSaytMailbox($email)) {
+            if (!$clientId || $clientId !== (int) config('services.sayt_mail_client_id')) {
+                return false;
+            }
+            $email = strtolower(trim($email));
+        }
+
         // Default sender is always allowed
         if ($email === self::DEFAULT_EMAIL) {
             return true;
@@ -124,6 +139,9 @@ class UserEmailSender extends Model
      */
     public static function getByEmail(string $email): ?array
     {
+        if (self::isSaytMailbox($email)) {
+            return null;
+        }
         $sender = self::where('email', $email)
             ->where('is_active', true)
             ->where('is_verified', true)

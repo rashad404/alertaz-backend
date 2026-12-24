@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\Message;
+use App\Models\UserEmailSender;
 use App\Services\EmailService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -48,12 +49,13 @@ class EmailApiController extends Controller
         }
 
         $user = $request->user();
-        // A routed reply requires a verified sender belonging to the calling Alert account.
-        $from=strtolower((string)$request->input('from'));
-        if($request->hasAny(['reply_to','in_reply_to'])||in_array($from,['support@sayt.az','sales@sayt.az'],true)){
-            if(!in_array($from,['support@sayt.az','sales@sayt.az'],true)||
-               $request->input('reply_to')!==$from||
-               !\App\Models\UserEmailSender::isAllowedForUser($user->id,$from)){
+        $from=strtolower(trim((string)$request->input('from')));
+        if($request->hasAny(['reply_to','in_reply_to'])||UserEmailSender::isSaytMailbox($from)){
+            $senderClient=$request->attributes->get('client');
+            if(!UserEmailSender::isSaytMailbox($from)||$request->input('reply_to')!==$from||
+               $request->attributes->get('auth_method')!=='client_token'||!$senderClient||
+               (int)$senderClient->user_id!==(int)$user->id||
+               !UserEmailSender::isAllowedForUser($user->id,$from,$senderClient->id)){
                 return response()->json(['status'=>'error','message'=>'Verified sender required'],403);
             }
         }

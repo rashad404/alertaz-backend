@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\User;
 use App\Models\Message;
+use App\Models\UserEmailSender;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Log;
 
@@ -65,6 +66,12 @@ class EmailService
         // Use defaults if not provided
         $fromEmail = $fromEmail ?? config('mail.from.address', 'noreply@alert.az');
         $fromName = $fromName ?? config('mail.from.name', 'Alert.az');
+
+        if (UserEmailSender::isSaytMailbox($fromEmail) &&
+            ($source !== 'api' || $campaignId !== null || $replyTo !== strtolower(trim($fromEmail)) ||
+             !UserEmailSender::isAllowedForUser($user->id, $fromEmail, $clientId))) {
+            return ['success'=>false, 'error'=>'Verified sender required', 'error_code'=>'sender_not_allowed'];
+        }
 
         // In test mode, skip billing and actual sending
         if ($isTest) {
