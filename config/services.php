@@ -2,6 +2,11 @@
 
 return [
     'sayt_mail_client_id' => (int) env('SAYT_MAIL_CLIENT_ID', 0),
+    'wallet' => [
+        'api_url' => env('WALLET_API_URL', ''),
+        'client_id' => env('WALLET_CLIENT_ID'),
+        'client_secret' => env('WALLET_CLIENT_SECRET'),
+    ],
 
     /*
     |--------------------------------------------------------------------------

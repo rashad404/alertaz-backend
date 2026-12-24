@@ -19,7 +19,12 @@ return [
 
     'allowed_methods' => ['*'],
 
-    'allowed_origins' => ['http://localhost:3007', 'http://localhost:4007', 'http://localhost:5174', 'http://localhost:5173', 'http://localhost:5175', 'http://100.89.150.50:3000', 'http://100.89.150.50:3007', 'http://100.89.150.50:4007', 'http://100.89.150.50:5174', 'https://www.kredit.az', 'https://alert.az', 'https://www.alert.az'],
+    // Production origins only. Local development adds its own browser origins through
+    // CORS_LOCAL_ORIGINS (comma separated), which production never sets.
+    'allowed_origins' => array_values(array_unique(array_merge(
+        ['https://www.kredit.az', 'https://alert.az', 'https://www.alert.az'],
+        array_filter(array_map('trim', explode(',', (string) env('CORS_LOCAL_ORIGINS', ''))))
+    ))),
 
     'allowed_origins_patterns' => [],
 

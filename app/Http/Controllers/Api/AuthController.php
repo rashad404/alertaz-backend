@@ -776,12 +776,15 @@ class AuthController extends Controller
         }
 
         try {
-            $walletApiUrl = env('WALLET_API_URL', 'http://100.89.150.50:8011/api');
-            $clientId = env('WALLET_CLIENT_ID');
-            $clientSecret = env('WALLET_CLIENT_SECRET');
+            $walletApiUrl = rtrim((string)config('services.wallet.api_url'), '/');
+            $clientId = config('services.wallet.client_id');
+            $clientSecret = config('services.wallet.client_secret');
+            if (!$walletApiUrl || !$clientId || !$clientSecret) {
+                return response()->json(['status'=>'error','message'=>'Sign-in temporarily unavailable'],503);
+            }
 
             // Exchange authorization code for tokens
-            $tokenResponse = Http::post("{$walletApiUrl}/oauth/token", [
+            $tokenResponse = Http::acceptJson()->withoutRedirecting()->timeout(12)->post("{$walletApiUrl}/oauth/token", [
                 'grant_type' => 'authorization_code',
                 'client_id' => $clientId,
                 'client_secret' => $clientSecret,
@@ -793,7 +796,6 @@ class AuthController extends Controller
             if (!$tokenResponse->successful()) {
                 Log::error('Wallet OAuth token exchange failed', [
                     'status' => $tokenResponse->status(),
-                    'body' => $tokenResponse->body()
                 ]);
                 return response()->json([
                     'status' => 'error',
@@ -804,13 +806,13 @@ class AuthController extends Controller
             $tokens = $tokenResponse->json();
 
             // Fetch user data from Kimlik.az
-            $userResponse = Http::withToken($tokens['access_token'])
+            if (empty($tokens['access_token']))throw new \UnexpectedValueException();
+            $userResponse = Http::withToken($tokens['access_token'])->withoutRedirecting()->timeout(12)
                 ->get("{$walletApiUrl}/oauth/user");
 
             if (!$userResponse->successful()) {
                 Log::error('Wallet OAuth user fetch failed', [
                     'status' => $userResponse->status(),
-                    'body' => $userResponse->body()
                 ]);
                 return response()->json([
                     'status' => 'error',
@@ -818,12 +820,17 @@ class AuthController extends Controller
                 ], 400);
             }
 
-            $walletUser = $userResponse->json()['data'];
+            $walletUser = $userResponse->json('data');
+            if (empty($walletUser['id']))throw new \UnexpectedValueException();
 
             // Find or create user in our system
-            $user = User::where('wallet_id', $walletUser['id'])
-                ->orWhere('email', $walletUser['email'])
-                ->first();
+            $user = User::where('wallet_id', $walletUser['id'])->first();
+            if (!$user && !empty($walletUser['email'])) {
+                $user = User::where('email', $walletUser['email'])->first();
+                if ($user && ($user->wallet_id || empty($walletUser['verification']['email_verified']))) {
+                    return response()->json(['status'=>'error','message'=>'Account verification required'],409);
+                }
+            }
 
             $verification = $walletUser['verification'] ?? [];
             $emailVerified = $verification['email_verified'] ?? false;
@@ -876,15 +883,12 @@ class AuthController extends Controller
                 ]
             ]);
 
-        } catch (\Exception $e) {
-            Log::error('Wallet OAuth error', [
-                'message' => $e->getMessage(),
-                'trace' => $e->getTraceAsString()
-            ]);
+        } catch (\Throwable $e) {
+            Log::error('Wallet OAuth error', ['type'=>get_class($e)]);
 
             return response()->json([
                 'status' => 'error',
-                'message' => 'Authentication failed: ' . $e->getMessage()
+                'message' => 'Authentication failed'
             ], 500);
         }
     }
@@ -906,7 +910,8 @@ class AuthController extends Controller
         }
 
         try {
-            $walletApiUrl = env('WALLET_API_URL', 'http://100.89.150.50:8011/api');
+            $walletApiUrl = rtrim((string)config('services.wallet.api_url'), '/');
+            if (!$walletApiUrl)throw new \RuntimeException('Missing wallet configuration');
 
             // Fetch fresh user data from Kimlik.az
             $userResponse = Http::withToken($user->wallet_access_token)
@@ -965,10 +970,7 @@ class AuthController extends Controller
             ]);
 
         } catch (\Exception $e) {
-            Log::error('Wallet sync error', [
-                'user_id' => $user->id,
-                'message' => $e->getMessage()
-            ]);
+            Log::error('Wallet sync error', ['type'=>get_class($e)]);
 
             return response()->json([
                 'status' => 'error',
@@ -983,9 +985,10 @@ class AuthController extends Controller
     protected function refreshWalletToken(User $user): bool
     {
         try {
-            $walletApiUrl = env('WALLET_API_URL', 'http://100.89.150.50:8011/api');
-            $clientId = env('WALLET_CLIENT_ID');
-            $clientSecret = env('WALLET_CLIENT_SECRET');
+            $walletApiUrl = rtrim((string)config('services.wallet.api_url'), '/');
+            $clientId = config('services.wallet.client_id');
+            $clientSecret = config('services.wallet.client_secret');
+            if (!$walletApiUrl || !$clientId || !$clientSecret)return false;
 
             $tokenResponse = Http::post("{$walletApiUrl}/oauth/token", [
                 'grant_type' => 'refresh_token',
