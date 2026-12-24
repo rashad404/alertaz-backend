@@ -33,6 +33,8 @@ class EmailApiController extends Controller
             'body_html' => ['required_without:body_text', 'nullable', 'string', 'max:100000'],
             'body_text' => ['required_without:body_html', 'nullable', 'string', 'max:50000'],
             'from' => ['nullable', 'email', 'max:255'],
+            'reply_to' => ['sometimes','required','email','max:255'],
+            'in_reply_to' => ['sometimes','required','string','max:251','regex:~^[A-Za-z0-9_.+=/-]{1,160}@[A-Za-z0-9.-]{1,90}$~D'],
             'from_name' => ['nullable', 'string', 'max:255'],
             'is_test' => ['nullable', 'boolean'],
         ]);
@@ -46,6 +48,15 @@ class EmailApiController extends Controller
         }
 
         $user = $request->user();
+        // A routed reply requires a verified sender belonging to the calling Alert account.
+        $from=strtolower((string)$request->input('from'));
+        if($request->hasAny(['reply_to','in_reply_to'])||in_array($from,['support@sayt.az','sales@sayt.az'],true)){
+            if(!in_array($from,['support@sayt.az','sales@sayt.az'],true)||
+               $request->input('reply_to')!==$from||
+               !\App\Models\UserEmailSender::isAllowedForUser($user->id,$from)){
+                return response()->json(['status'=>'error','message'=>'Verified sender required'],403);
+            }
+        }
 
         // Build HTML from text if only text provided
         $bodyHtml = $request->input('body_html');
@@ -80,7 +91,9 @@ class EmailApiController extends Controller
             clientId: $clientId,
             campaignId: null,
             customerId: null,
-            forceTest: $request->boolean('is_test')
+            forceTest: $request->boolean('is_test'),
+            replyTo: $request->input('reply_to'),
+            inReplyTo: $request->input('in_reply_to')
         );
 
         if (!$result['success']) {
@@ -108,6 +121,7 @@ class EmailApiController extends Controller
             'message' => 'Email sent successfully',
             'data' => [
                 'message_id' => $result['message_id'] ?? null,
+                'mail_reference' => $result['mail_reference'] ?? null,
                 'to' => $request->input('to'),
                 'subject' => $request->input('subject'),
                 'cost' => number_format($result['cost'] ?? 0, 2, '.', ''),

@@ -55,7 +55,9 @@ class EmailService
         ?int $clientId = null,
         ?int $campaignId = null,
         ?int $customerId = null,
-        bool $forceTest = false
+        bool $forceTest = false,
+        ?string $replyTo = null,
+        ?string $inReplyTo = null
     ): array {
         $cost = $this->costPerEmail;
         $isTest = $forceTest || $this->isTestMode();
@@ -140,12 +142,17 @@ class EmailService
             // Send via Laravel Mail with SES Configuration Set for tracking
             $sesConfigSet = config('services.ses.configuration_set');
 
-            Mail::send([], [], function ($mail) use ($toEmail, $toName, $fromEmail, $fromName, $subject, $bodyHtml, $bodyText, $sesConfigSet) {
+            $sent = Mail::send([], [], function ($mail) use ($replyTo,$inReplyTo,$toEmail, $toName, $fromEmail, $fromName, $subject, $bodyHtml, $bodyText, $sesConfigSet) {
                 $mail->to($toEmail, $toName)
                     ->from($fromEmail, $fromName)
                     ->subject($subject)
                     ->html($bodyHtml);
 
+                if($replyTo)$mail->replyTo($replyTo, $fromName);
+                if($inReplyTo){
+                    $mail->getHeaders()->addIdHeader('In-Reply-To',$inReplyTo);
+                    $mail->getHeaders()->addIdHeader('References',$inReplyTo);
+                }
                 if ($bodyText) {
                     $mail->text($bodyText);
                 }
@@ -173,6 +180,7 @@ class EmailService
             return [
                 'success' => true,
                 'message' => 'Email sent successfully',
+                'mail_reference' => $sent?->getOriginalMessage()->getHeaders()->get('X-SES-Message-ID')?->getBodyAsString(),
                 'message_id' => $emailMessage->id,
                 'cost' => $cost,
                 'new_balance' => (float) $user->fresh()->balance,
