@@ -35,6 +35,7 @@ class EmailApiController extends Controller
             'body_text' => ['required_without:body_html', 'nullable', 'string', 'max:50000'],
             'from' => ['nullable', 'email', 'max:255'],
             'reply_to' => ['sometimes','required','email','max:255'],
+            'unsubscribe_url'=>['sometimes','required','string','regex:~^https://sayt\.az/2027/unsubscribe\?key=[A-Za-z0-9_-]{32,1200}$~D'],
             'in_reply_to' => ['sometimes','required','string','max:251','regex:~^[A-Za-z0-9_.+=/-]{1,160}@[A-Za-z0-9.-]{1,90}$~D'],
             'from_name' => ['nullable', 'string', 'max:255'],
             'is_test' => ['nullable', 'boolean'],
@@ -50,7 +51,7 @@ class EmailApiController extends Controller
 
         $user = $request->user();
         $from=strtolower(trim((string)$request->input('from')));
-        if($request->hasAny(['reply_to','in_reply_to'])||UserEmailSender::isSaytMailbox($from)){
+        if($request->hasAny(['reply_to','in_reply_to','unsubscribe_url'])||UserEmailSender::isSaytMailbox($from)){
             $senderClient=$request->attributes->get('client');
             if(!UserEmailSender::isSaytMailbox($from)||$request->input('reply_to')!==$from||
                $request->attributes->get('auth_method')!=='client_token'||!$senderClient||
@@ -95,6 +96,7 @@ class EmailApiController extends Controller
             customerId: null,
             forceTest: $request->boolean('is_test'),
             replyTo: $request->input('reply_to'),
+            unsubscribeUrl: $request->input('unsubscribe_url'),
             inReplyTo: $request->input('in_reply_to')
         );
 

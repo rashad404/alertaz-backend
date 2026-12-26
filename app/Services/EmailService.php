@@ -21,6 +21,13 @@ class EmailService
     /**
      * Check if email test mode is enabled
      */
+    public static function listHeaders(string $url): array
+    {
+        if(!preg_match('~^https://sayt\.az/2027/unsubscribe\?key=[A-Za-z0-9_-]{32,1200}$~D',$url))
+            throw new \InvalidArgumentException('Invalid unsubscribe URL');
+        return ['List-Unsubscribe'=>'<'.$url.'>','List-Unsubscribe-Post'=>'List-Unsubscribe=One-Click'];
+    }
+
     public function isTestMode(): bool
     {
         return config('services.email.test_mode', true);
@@ -58,7 +65,8 @@ class EmailService
         ?int $customerId = null,
         bool $forceTest = false,
         ?string $replyTo = null,
-        ?string $inReplyTo = null
+        ?string $inReplyTo = null,
+        ?string $unsubscribeUrl = null
     ): array {
         $cost = $this->costPerEmail;
         $isTest = $forceTest || $this->isTestMode();
@@ -67,6 +75,9 @@ class EmailService
         $fromEmail = $fromEmail ?? config('mail.from.address', 'noreply@alert.az');
         $fromName = $fromName ?? config('mail.from.name', 'Alert.az');
 
+        if ($unsubscribeUrl!==null&&!UserEmailSender::isSaytMailbox($fromEmail))
+            throw new \InvalidArgumentException('Invalid unsubscribe sender');
+        $listHeaders=$unsubscribeUrl===null?[]:self::listHeaders($unsubscribeUrl);
         if (UserEmailSender::isSaytMailbox($fromEmail) &&
             ($source !== 'api' || $campaignId !== null || $replyTo !== strtolower(trim($fromEmail)) ||
              !UserEmailSender::isAllowedForUser($user->id, $fromEmail, $clientId))) {
@@ -149,13 +160,14 @@ class EmailService
             // Send via Laravel Mail with SES Configuration Set for tracking
             $sesConfigSet = config('services.ses.configuration_set');
 
-            $sent = Mail::send([], [], function ($mail) use ($replyTo,$inReplyTo,$toEmail, $toName, $fromEmail, $fromName, $subject, $bodyHtml, $bodyText, $sesConfigSet) {
+            $sent = Mail::send([], [], function ($mail) use ($listHeaders,$replyTo,$inReplyTo,$toEmail, $toName, $fromEmail, $fromName, $subject, $bodyHtml, $bodyText, $sesConfigSet) {
                 $mail->to($toEmail, $toName)
                     ->from($fromEmail, $fromName)
                     ->subject($subject)
                     ->html($bodyHtml);
 
                 if($replyTo)$mail->replyTo($replyTo, $fromName);
+                foreach($listHeaders as $key=>$value)$mail->getHeaders()->addTextHeader($key,$value);
                 if($inReplyTo){
                     $mail->getHeaders()->addIdHeader('In-Reply-To',$inReplyTo);
                     $mail->getHeaders()->addIdHeader('References',$inReplyTo);
