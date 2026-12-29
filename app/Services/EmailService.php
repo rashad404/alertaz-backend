@@ -68,6 +68,9 @@ class EmailService
         ?string $inReplyTo = null,
         ?string $unsubscribeUrl = null
     ): array {
+        if (\App\Services\EmailDelivery::blocked($toEmail, $campaignId !== null || $unsubscribeUrl !== null)) {
+            return ['success' => false, 'error' => 'Email delivery unavailable', 'error_code' => 'email_suppressed'];
+        }
         $cost = $this->costPerEmail;
         $isTest = $forceTest || $this->isTestMode();
 
@@ -185,11 +188,15 @@ class EmailService
                 }
             });
 
+            if ($sent === null) {
+                throw new \RuntimeException('Email delivery cancelled');
+            }
             // Deduct balance on success
             $user->deductBalance($cost);
 
             // Mark message as sent
-            $emailMessage->markAsSent();
+            $sesId = $sent?->getOriginalMessage()->getHeaders()->get('X-SES-Message-ID')?->getBodyAsString();
+            $emailMessage->markAsSent($sesId);
 
             Log::info("📧 Email sent successfully", [
                 'user_id' => $user->id,
@@ -202,7 +209,7 @@ class EmailService
             return [
                 'success' => true,
                 'message' => 'Email sent successfully',
-                'mail_reference' => $sent?->getOriginalMessage()->getHeaders()->get('X-SES-Message-ID')?->getBodyAsString(),
+                'mail_reference' => $sesId,
                 'message_id' => $emailMessage->id,
                 'cost' => $cost,
                 'new_balance' => (float) $user->fresh()->balance,

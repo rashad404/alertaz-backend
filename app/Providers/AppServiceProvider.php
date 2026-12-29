@@ -21,6 +21,11 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        \Illuminate\Support\Facades\Event::listen(
+            \Illuminate\Mail\Events\MessageSending::class,
+            [\App\Services\EmailDelivery::class, 'guard']
+        );
+
         // Sanctum updates last_used_at only after successful authentication.
         \Laravel\Sanctum\Sanctum::authenticateAccessTokensUsing(static function ($token, bool $valid): bool {
             if (!$valid || $token->name !== 'auth-token') {

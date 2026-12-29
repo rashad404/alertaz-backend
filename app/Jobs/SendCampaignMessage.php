@@ -236,6 +236,7 @@ class SendCampaignMessage implements ShouldQueue
     {
         $email = $this->contact->getEmailForValidation();
 
+        if (\App\Services\EmailDelivery::blocked($email, true)) return false;
         if (!EmailValidator::isValid($email)) {
             Log::warning('Skipping invalid email in automated campaign', [
                 'campaign_id' => $this->campaign->id,

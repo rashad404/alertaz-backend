@@ -59,6 +59,9 @@ class MessageSender
      */
     public function sendEmail(string $to, string $subject, string $body, ?string $from = null): array
     {
+        if (\App\Services\EmailDelivery::blocked($to, true)) {
+            return ['success' => false, 'error' => 'Email delivery unavailable', 'error_code' => 'email_suppressed'];
+        }
         $testMode = config('services.email.test_mode', true);
 
         // In test mode, just log and return success
