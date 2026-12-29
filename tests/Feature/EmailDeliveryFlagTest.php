@@ -17,6 +17,19 @@ final class EmailDeliveryFlagTest extends TestCase
         (require database_path('migrations/2026_12_29_235900_create_email_delivery_flags.php'))->up();
     }
 
+    public function test_screening_flags_only_suppress_marketing(): void
+    {
+        $address = 'screen@domain.example';
+        foreach (EmailDelivery::MARKETING_HOLDS as $reason) {
+            EmailDelivery::replace(['version'=>1, 'issued'=>time(), 'count'=>1, 'rows'=>[
+                ['address_hash'=>EmailDelivery::key($address), 'reason'=>$reason, 'reported_at'=>time()],
+            ]]);
+            $this->assertTrue(EmailDelivery::blocked($address, true));
+            $this->assertFalse(EmailDelivery::blocked($address));
+            $this->assertFalse(EmailDelivery::blocked('corrected@domain.example', true));
+        }
+    }
+
     public function test_address_change_and_suppression(): void
     {
         $email = 'old@domain.example';
@@ -77,11 +90,24 @@ final class EmailDeliveryFlagTest extends TestCase
         $mock->append(new \Aws\Result(['SuppressedDestinationSummaries'=>[
             ['EmailAddress'=>'marketing@domain.example','Reason'=>'COMPLAINT','LastUpdateTime'=>$now]]]));
         $ses = new \Aws\SesV2\SesV2Client(['region'=>'us-east-1','version'=>'latest','credentials'=>false,'handler'=>$mock]);
-        $snapshot = (new \App\Services\SesEmailFlags())->sync($ses);
-        $this->assertSame(2, $snapshot['count']);
+        $sync = new \App\Services\SesEmailFlags();
+        $screen = ['version'=>1,'scanned'=>10,'issued'=>time(),'flags'=>[
+            EmailDelivery::key($email)=>'suspect_typo',
+            EmailDelivery::key('marketing@domain.example')=>'suspect_sample',
+            EmailDelivery::key('pending@domain.example')=>'dns_pending',
+        ]];
+        $snapshot = $sync->sync($ses, $screen);
+        $this->assertSame(3, $snapshot['count']);
         $this->assertSame('invalid_mailbox', EmailDelivery::reason($email));
         $this->assertSame('complaint', EmailDelivery::reason('marketing@domain.example'));
         $this->assertSame($copies===1 ? 1 : 0, DB::table('messages')->where('status','bounced')->count());
         $this->assertSame($copies===1 ? 'provider-id' : null, DB::table('messages')->value('provider_message_id'));
+        $mock->append(new \Aws\Result(['SuppressedDestinationSummaries'=>[]]));
+        $sync->sync($ses);
+        $this->assertSame('dns_pending', EmailDelivery::reason('pending@domain.example'));
+        $mock->append(new \Aws\Result(['SuppressedDestinationSummaries'=>[]]));
+        $screen['flags'] = [];
+        $sync->sync($ses, $screen);
+        $this->assertNull(EmailDelivery::reason('pending@domain.example'));
     }
 }

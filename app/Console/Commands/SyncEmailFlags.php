@@ -21,7 +21,9 @@ final class SyncEmailFlags extends Command
             'retries' => 5,
         ]);
         try {
-            $snapshot = $sync->sync($ses);
+            $file = storage_path('app/private/sayt-marketing-screen.json');
+            $screen = is_file($file) ? json_decode(file_get_contents($file), true, 8, JSON_THROW_ON_ERROR) : null;
+            $snapshot = $sync->sync($ses, $screen);
         } catch (\Throwable $e) {
             $this->error('Email suppression sync failed: '.get_class($e));
             return 1;

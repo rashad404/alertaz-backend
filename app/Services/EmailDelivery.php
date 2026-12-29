@@ -7,6 +7,11 @@ use Illuminate\Support\Facades\DB;
 
 final class EmailDelivery
 {
+    public const MARKETING_HOLDS = [
+        'suspect_format', 'suspect_sample', 'suspect_typo', 'suspect_disposable',
+        'suspect_domain', 'dns_pending',
+    ];
+
     public static function key(string $address): string
     {
         return hash('sha256', strtolower(trim($address)));
@@ -21,7 +26,7 @@ final class EmailDelivery
     public static function blocked(?string $address, bool $marketing = false): bool
     {
         $reason = self::reason($address);
-        return $reason !== null && ($marketing || $reason !== 'complaint');
+        return $reason !== null && ($marketing || in_array($reason, ['invalid_mailbox', 'bounce'], true));
     }
 
     public static function guard(MessageSending $event): ?bool
@@ -49,7 +54,7 @@ final class EmailDelivery
             $key = $row['address_hash'] ?? '';
             if (!preg_match('/^[a-f0-9]{64}$/D', $key) || isset($seen[$key]) || count($row) !== 3
                 || !is_int($row['reported_at'] ?? null) || $row['reported_at'] <= 0
-                || !in_array($row['reason'] ?? '', ['invalid_mailbox', 'bounce', 'complaint'], true)) {
+                || !in_array($row['reason'] ?? '', ['invalid_mailbox', 'bounce', 'complaint', ...self::MARKETING_HOLDS], true)) {
                 throw new \UnexpectedValueException('Invalid email flag');
             }
             $seen[$key] = true;

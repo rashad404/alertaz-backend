@@ -7,7 +7,7 @@ use Illuminate\Support\Facades\DB;
 
 final class SesEmailFlags
 {
-    public function sync(SesV2Client $ses): array
+    public function sync(SesV2Client $ses, ?array $screen = null): array
     {
         $previous = DB::table('email_delivery_flags')->get()->keyBy('address_hash');
         $flags = $matches = [];
@@ -24,7 +24,7 @@ final class SesEmailFlags
                 };
                 if ($reason === 'bounce') {
                     $old = $previous->get($key);
-                    if ($old && (int)$old->reported_at === $at && $old->reason !== 'complaint') {
+                    if ($old && (int)$old->reported_at === $at && in_array($old->reason, ['invalid_mailbox', 'bounce'], true)) {
                         $reason = $old->reason;
                     } else {
                         [$reason, $match] = $this->bounce($ses, $email, $at);
@@ -35,6 +35,28 @@ final class SesEmailFlags
             }
             $token = $page['NextToken'];
         } while ($token);
+
+        // A missing scan must not clear holds. Only a complete new scan can release them.
+        if ($screen === null) {
+            foreach ($previous as $key => $old) {
+                if (in_array($old->reason, EmailDelivery::MARKETING_HOLDS, true)) {
+                    $flags[$key] ??= (array) $old;
+                }
+            }
+        } else {
+            if (($screen['version'] ?? null) !== 1 || !is_int($screen['issued'] ?? null)
+                || !is_array($screen['flags'] ?? null) || !is_int($screen['scanned'] ?? null)
+                || $screen['scanned'] <= 0 || count($screen['flags']) > $screen['scanned']) {
+                throw new \UnexpectedValueException('Invalid marketing scan');
+            }
+            foreach ($screen['flags'] as $key => $reason) {
+                if (!in_array($reason, EmailDelivery::MARKETING_HOLDS, true)) {
+                    throw new \UnexpectedValueException('Invalid marketing hold');
+                }
+                // A confirmed SES reason always takes precedence over a prediction.
+                $flags[$key] ??= ['address_hash' => $key, 'reason' => $reason, 'reported_at' => $screen['issued']];
+            }
+        }
 
         $snapshot = ['version' => 1, 'issued' => time(), 'count' => count($flags), 'rows' => array_values($flags)];
         DB::transaction(static function () use ($snapshot, $matches) {
