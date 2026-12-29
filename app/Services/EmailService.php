@@ -79,7 +79,7 @@ class EmailService
             throw new \InvalidArgumentException('Invalid unsubscribe sender');
         $listHeaders=$unsubscribeUrl===null?[]:self::listHeaders($unsubscribeUrl);
         if (UserEmailSender::isSaytMailbox($fromEmail) &&
-            ($source !== 'api' || $campaignId !== null || $replyTo !== strtolower(trim($fromEmail)) ||
+            ($source !== 'api' || $campaignId !== null || !UserEmailSender::validSaytRoute($fromEmail, $replyTo, $unsubscribeUrl, $inReplyTo) ||
              !UserEmailSender::isAllowedForUser($user->id, $fromEmail, $clientId))) {
             return ['success'=>false, 'error'=>'Verified sender required', 'error_code'=>'sender_not_allowed'];
         }
@@ -158,9 +158,12 @@ class EmailService
 
         try {
             // Send via Laravel Mail with SES Configuration Set for tracking
-            $sesConfigSet = config('services.ses.configuration_set');
+            // The marketing mailer supplies its tenant and configuration set via the SES v2 API.
+            $marketing = strtolower(trim($fromEmail)) === UserEmailSender::SAYT_MARKETING;
+            $sesConfigSet = $marketing ? null : config('services.ses.configuration_set');
+            $mailer = $marketing ? Mail::mailer('sayt-marketing') : Mail::mailer();
 
-            $sent = Mail::send([], [], function ($mail) use ($listHeaders,$replyTo,$inReplyTo,$toEmail, $toName, $fromEmail, $fromName, $subject, $bodyHtml, $bodyText, $sesConfigSet) {
+            $sent = $mailer->send([], [], function ($mail) use ($listHeaders,$replyTo,$inReplyTo,$toEmail, $toName, $fromEmail, $fromName, $subject, $bodyHtml, $bodyText, $sesConfigSet) {
                 $mail->to($toEmail, $toName)
                     ->from($fromEmail, $fromName)
                     ->subject($subject)

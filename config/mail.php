@@ -49,6 +49,14 @@ return [
             'local_domain' => env('MAIL_EHLO_DOMAIN', parse_url(env('APP_URL', 'http://localhost'), PHP_URL_HOST)),
         ],
 
+        'sayt-marketing' => [
+            'transport' => 'ses-v2',
+            'options' => [
+                'TenantName' => 'sayt-marketing',
+                'ConfigurationSetName' => 'sayt-marketing',
+            ],
+        ],
+
         'ses' => [
             'transport' => 'ses',
         ],

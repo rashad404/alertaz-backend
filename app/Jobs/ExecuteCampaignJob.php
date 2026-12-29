@@ -37,7 +37,7 @@ class ExecuteCampaignJob implements ShouldQueue
 
     /**
      * If the job dies (including fatal errors), never leave the campaign stuck
-     * in the "sending" state — mark it failed so it can be retried/activated.
+     * in the "sending" state - mark it failed so it can be retried/activated.
      */
     public function failed(?Throwable $e): void
     {

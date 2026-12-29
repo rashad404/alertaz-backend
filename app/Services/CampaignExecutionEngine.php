@@ -694,7 +694,7 @@ HTML;
      * Build the recipient query for a campaign using the SAME filter engine as the
      * real send (CampaignExecutor / Filterable::applyFilter). This is what keeps the
      * preview count and "planned messages" list consistent with what actually gets
-     * sent — SegmentQueryBuilder does not understand computed-field operators like
+     * sent - SegmentQueryBuilder does not understand computed-field operators like
      * days_until_expiry/in_days and would silently drop those conditions.
      */
     protected function buildRecipientQuery(Campaign $campaign)

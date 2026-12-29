@@ -53,7 +53,7 @@ class EmailApiController extends Controller
         $from=strtolower(trim((string)$request->input('from')));
         if($request->hasAny(['reply_to','in_reply_to','unsubscribe_url'])||UserEmailSender::isSaytMailbox($from)){
             $senderClient=$request->attributes->get('client');
-            if(!UserEmailSender::isSaytMailbox($from)||$request->input('reply_to')!==$from||
+            if(!UserEmailSender::validSaytRoute($from,$request->input('reply_to'),$request->input('unsubscribe_url'),$request->input('in_reply_to'))||
                $request->attributes->get('auth_method')!=='client_token'||!$senderClient||
                (int)$senderClient->user_id!==(int)$user->id||
                !UserEmailSender::isAllowedForUser($user->id,$from,$senderClient->id)){

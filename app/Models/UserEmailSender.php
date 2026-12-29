@@ -26,7 +26,18 @@ class UserEmailSender extends Model
     ];
 
     // These are API-only identities. The same owner can have unrelated clients.
-    public const SAYT_MAILBOXES = ['support@sayt.az', 'sales@sayt.az'];
+    public const SAYT_MARKETING = 'sales@mail.sayt.az';
+    public const SAYT_MAILBOXES = ['support@sayt.az', 'sales@sayt.az', self::SAYT_MARKETING];
+
+    public static function validSaytRoute(string $from, ?string $reply, ?string $unsubscribe, ?string $parent): bool
+    {
+        $from = strtolower(trim($from));
+        if ($from === self::SAYT_MARKETING) {
+            return $reply === 'sales@sayt.az' && $unsubscribe !== null && $parent === null;
+        }
+
+        return self::isSaytMailbox($from) && $reply === $from && $unsubscribe === null;
+    }
 
     public static function isSaytMailbox(string $email): bool
     {

@@ -13,7 +13,16 @@ $db->bootEloquent();
 $table=$db->getConnection();
 $table->statement('CREATE TABLE user_email_senders (user_id INTEGER,email TEXT,name TEXT,is_verified INTEGER,is_active INTEGER,is_default INTEGER)');
 function checkSender(bool $pass,string $why): void {if(!$pass)throw new RuntimeException($why);}
-foreach(['support@sayt.az','sales@sayt.az'] as $email){
+$marketing = 'sales@mail.sayt.az';
+$sales = 'sales@sayt.az';
+$url = 'https://sayt.az/2027/unsubscribe?key='.str_repeat('x', 40);
+checkSender(Sender::validSaytRoute($marketing,$sales,$url,null),'Campaign replies go to sales');
+checkSender(!Sender::validSaytRoute($marketing,$sales,null,null),'Unsubscribe required');
+checkSender(!Sender::validSaytRoute($marketing,$marketing,$url,null),'No reply to outbound identity');
+checkSender(!Sender::validSaytRoute($marketing,$sales,$url,'thread'),'No marketing thread replies');
+checkSender(!Sender::validSaytRoute($sales,$sales,$url,null),'No campaign fallback to sales');
+checkSender(Sender::validSaytRoute($sales,$sales,null,'thread'),'Sales replies unchanged');
+foreach(['support@sayt.az','sales@sayt.az',$marketing] as $email){
     $table->table('user_email_senders')->insert(['email'=>$email,'user_id'=>7,'is_verified'=>1,'is_active'=>1,'is_default'=>0,'name'=>'Sayt.az']);
     checkSender(!Sender::isAllowedForUser(7,$email,42),'Sibling client must not share authorization');
     checkSender(!Sender::isAllowedForUser(7,$email),'No implicit default client');
